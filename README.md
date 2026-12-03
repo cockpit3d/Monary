@@ -81,3 +81,17 @@ Client via un proxy HTTP CONNECT autorise :
     bash start.sh --remote-stratum IP_DU_SERVEUR:9491 --via-http-proxy --relay-tls-pin EMPREINTE_SHA256
 
 Le token est demande au terminal sans echo (ou MONARY_RELAY_TOKEN). Ne jamais publier le token ni la cle privee TLS. Ajouter --check-stratum au lanceur Python pour ne demander qu'un job, sans minage.
+
+
+### Connexion privee SSH autorisee (sans proxy)
+
+Sur une machine autorisee qui peut joindre le serveur SSH de Neuron directement, ouvrir un terminal et garder le tunnel actif :
+
+    ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:3334:127.0.0.1:3333 abd@185.246.84.210
+
+Verifier la cle hote SSH. Dans un deuxieme terminal, depuis Monary :
+
+    python3 src/launch.py --remote-stratum 127.0.0.1:3334 --check-stratum
+    bash start.sh --remote-stratum 127.0.0.1:3334
+
+Aucun port P2Pool public, aucun relais TLS public ni token requis. Le tunnel utilise SSH standard et ne fonctionne que si l'acces SSH et le minage sont autorises. En cas de filtrage cote hebergeur, demander son autorisation; ne pas contourner ses restrictions.

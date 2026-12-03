@@ -59,8 +59,8 @@ if args.remote_stratum:
  try:
   remote_host,remote_port=target.rsplit(':',1)
   ip=ipaddress.IPv4Address(remote_host)
-  if (not args.via_http_proxy and ip not in ipaddress.IPv4Network('100.64.0.0/10')) or not 1<=int(remote_port)<=65535:raise ValueError()
- except ValueError:sys.exit('IPv4 et port valides requis; connexion directe limitee a Tailscale.')
+  if (not args.via_http_proxy and ip != ipaddress.IPv4Address('127.0.0.1') and ip not in ipaddress.IPv4Network('100.64.0.0/10')) or not 1<=int(remote_port)<=65535:raise ValueError()
+ except ValueError:sys.exit('IPv4 et port valides requis; connexion directe limitee au localhost (SSH autorise) ou a Tailscale.')
  try:
   probe_stratum(remote_host,int(remote_port),args.via_http_proxy,args.relay_tls_pin,relay_token)
  except OSError as e:sys.exit('P2Pool distant inaccessible : '+str(e))
