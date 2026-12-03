@@ -58,3 +58,13 @@ Restreindre le port 3333 aux appareils de minage autorisés via les règles d'ac
     bash start.sh --remote-stratum IP_TAILSCALE:3333
 
 Le portefeuille utilisé est celui du P2Pool serveur. Aucun P2Pool local, RPC ou ZMQ nécessaire. Le journal reste dans run/miner.log. Ctrl+C arrête uniquement le mineur distant. Le réseau privé et le minage doivent être autorisés par l'hébergeur. Ce mode n'est pas destiné à contourner une interdiction de minage.
+
+
+## Proxy HTTP CONNECT standard
+
+Uniquement pour un proxy et un service Stratum dont l'utilisation est autorisee. Le proxy doit prendre en charge CONNECT et le trafic Stratum TCP. Un code CONNECT 200 seul ne suffit pas. Le mode refuse de demarrer sans job Stratum valide. Aucun encapsulage HTTP ou changement de protocole pour contourner un filtre.
+
+    python3 src/launch.py --remote-stratum IP_P2POOL:PORT --via-http-proxy --check-stratum
+    bash start.sh --remote-stratum IP_P2POOL:PORT --via-http-proxy
+
+Le proxy est lu depuis http_proxy ou HTTP_PROXY. Le serveur doit deja fournir Stratum sur l'adresse indiquee. Le port HTTP de diagnostic 9491 de Neuron n'est pas un serveur Stratum. P2Pool local reste prive. Le test ne soumet aucune part.

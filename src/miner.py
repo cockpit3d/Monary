@@ -3,10 +3,12 @@
 import ctypes as C, ipaddress, json, os, queue, random, select, socket, struct, threading, time, signal
 from pathlib import Path
 from hardware import hardware,candidates
+from proxy_transport import connect
 BASE=Path(__file__).resolve().parent.parent
 cfg=json.loads((BASE/'config.local.json').read_text())
 host,port=os.environ.get('MONARY_REMOTE_STRATUM',cfg['pool']['stratum']).rsplit(':',1)
-if host!='127.0.0.1' and ipaddress.IPv4Address(host) not in ipaddress.IPv4Network('100.64.0.0/10'):raise SystemExit('Stratum local ou Tailscale uniquement')
+via_proxy=os.environ.get('MONARY_VIA_HTTP_PROXY')=='1'
+if not via_proxy and host!='127.0.0.1' and ipaddress.IPv4Address(host) not in ipaddress.IPv4Network('100.64.0.0/10'):raise SystemExit('Stratum direct local ou Tailscale uniquement')
 hw=hardware();cores=hw['cpus']
 if not cores:raise SystemExit('RAM insuffisante : environ 3 Gio libres requis pour RandomX.')
 requested=cfg['engine']['threads']
@@ -99,7 +101,7 @@ def autotune(job):
  rate,T,mode=max(scores);set_prefetch(mode);tuned=True
  log('Reglage retenu',T,'threads',['NTA','T0','T1'][mode],round(rate),'H/s (test court)')
 def session():
- s=socket.create_connection((host,int(port)),5);s.settimeout(None)
+ s=connect(host,int(port),8,via_proxy);s.settimeout(None)
  buf=b'';counter=0;pending={};accepted=0;rejected=0
  def send(method,params):
   nonlocal counter
@@ -150,7 +152,7 @@ def session():
   log('Job',parsed[0],'hauteur',parsed[5],'diff',round((2**64-1)/parsed[3]))
  try:
   send('login',{'login':'x','pass':'x','agent':'Neuron-RandomX-memory/1.0','algo':['rx/0']})
-  last=time.monotonic();lastcount=0;keep=last
+  last=time.monotonic();lastcount=0;keep=last;login_deadline=last+20
   while not quitflag.is_set() and not stop.is_set():
    for m in read(.2):
     if m.get('method')=='job':update(m['params'])
@@ -167,6 +169,7 @@ def session():
     if jid!=lastid:continue
     i=send('submit',{'id':sid,'job_id':jid,'nonce':nonce,'result':result});pending[i]=jid
    now=time.monotonic()
+   if sid is None and now>login_deadline:raise ConnectionError('Stratum login timeout')
    if now-last>=10:
     total=sum(counts);log('Hashrate',round((total-lastcount)/(now-last),1),'H/s | accepted',accepted,'rejected',rejected,'threads',T);last=now;lastcount=total
    if now-keep>60 and sid:send('keepalived',{'id':sid});keep=now

@@ -1,10 +1,13 @@
 import argparse,ipaddress,fcntl,hashlib,json,os,signal,socket,subprocess,sys,tarfile,time,urllib.request
 from pathlib import Path
 from hardware import hardware
+from proxy_transport import connect, probe_stratum
 ROOT=Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 p=argparse.ArgumentParser(description='Monero-HDC portable : minage local, P2Pool Mini')
-p.add_argument('--remote-stratum',help='Adresse IPv4 Tailscale de P2Pool, port optionnel (3333)')
+p.add_argument('--remote-stratum',help='P2Pool distant autorise, IPv4:port')
+p.add_argument('--via-http-proxy',action='store_true',help='HTTP CONNECT standard via HTTP_PROXY/http_proxy, sans contournement')
+p.add_argument('--check-stratum',action='store_true',help='Verifier uniquement la connexion Stratum, sans minage')
 p.add_argument('--wallet',help='Adresse publique Monero principale')
 p.add_argument('--self-test',action='store_true',help='Test hors ligne, aucun minage')
 p.add_argument('--tune',action='store_true',help='Tester aussi les reglages avec --self-test')
@@ -14,6 +17,7 @@ p.add_argument('--node',help='Nom du noeud Monero distant')
 p.add_argument('--rpc-port',type=int)
 p.add_argument('--zmq-port',type=int)
 args=p.parse_args()
+if (args.via_http_proxy or args.check_stratum) and not args.remote_stratum:p.error('--remote-stratum requis')
 run=ROOT/'run';run.mkdir(exist_ok=True)
 lock=open(run/'launch.lock','w')
 try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -21,7 +25,7 @@ except BlockingIOError:sys.exit('Un lanceur de ce dossier est deja actif.')
 conf=ROOT/'config.local.json'
 cfg=json.loads((conf if conf.exists() else ROOT/'config.example.json').read_text())
 wallet=args.wallet or os.environ.get('MONERO_WALLET') or cfg.get('wallet')
-if not args.self_test:
+if not args.self_test and not args.check_stratum:
  if not wallet:wallet=input('Adresse publique Monero principale : ').strip()
  if not wallet or len(wallet)!=95 or not wallet.startswith('4') or any(x not in '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz' for x in wallet):sys.exit('Adresse principale Monero invalide (95 caracteres, commence par 4).')
 cfg['wallet']=wallet or ''
@@ -36,9 +40,10 @@ if args.node:pool['host']=args.node
 if args.rpc_port:pool['rpc_port']=args.rpc_port
 if args.zmq_port:pool['zmq_port']=args.zmq_port
 cfg.pop('status',None)
-conf.write_text(json.dumps(cfg,indent=2)+'\n');conf.chmod(0o600)
+if not args.check_stratum:
+ conf.write_text(json.dumps(cfg,indent=2)+'\n');conf.chmod(0o600)
 hw=hardware()
-if not hw['cpus']:sys.exit('RAM insuffisante : environ 3 Gio libres sont necessaires au moteur CPU, plus P2Pool.')
+if not hw['cpus'] and not args.check_stratum:sys.exit('RAM insuffisante : environ 3 Gio libres sont necessaires au moteur CPU, plus P2Pool.')
 print('Materiel :',hw['isa'],'|',hw['physical'],'coeurs physiques |',hw['logical'],'threads visibles | L3',round(hw['l3']/1048576),'Mio',flush=True)
 if args.self_test:
  sys.exit(subprocess.call([sys.executable,'-u','src/miner.py','--self-test']+(['--tune'] if args.tune else [])))
@@ -48,12 +53,15 @@ if args.remote_stratum:
  try:
   remote_host,remote_port=target.rsplit(':',1)
   ip=ipaddress.IPv4Address(remote_host)
-  if ip not in ipaddress.IPv4Network('100.64.0.0/10') or not 1<=int(remote_port)<=65535:raise ValueError()
- except ValueError:sys.exit('Indiquer une IPv4 Tailscale (100.64.0.0/10) et un port valide.')
+  if (not args.via_http_proxy and ip not in ipaddress.IPv4Network('100.64.0.0/10')) or not 1<=int(remote_port)<=65535:raise ValueError()
+ except ValueError:sys.exit('IPv4 et port valides requis; connexion directe limitee a Tailscale.')
  try:
-  with socket.create_connection((remote_host,int(remote_port)),timeout=8):pass
+  probe_stratum(remote_host,int(remote_port),args.via_http_proxy)
  except OSError as e:sys.exit('P2Pool distant inaccessible : '+str(e))
+ print('Stratum verifie : job recu, aucune part soumise.',flush=True)
+ if args.check_stratum:sys.exit(0)
  env=os.environ.copy();env['MONARY_REMOTE_STRATUM']=target
+ env['MONARY_VIA_HTTP_PROXY']='1' if args.via_http_proxy else '0'
  print('Mode distant : '+target+' ; aucun P2Pool local, aucun RPC/ZMQ local.',flush=True)
  with open(run/'miner.log','a',buffering=1) as log:
   child=subprocess.Popen([sys.executable,'-u',str(ROOT/'src/miner.py')],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
