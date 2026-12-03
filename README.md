@@ -95,3 +95,7 @@ Verifier la cle hote SSH. Dans un deuxieme terminal, depuis Monary :
     bash start.sh --remote-stratum 127.0.0.1:3334
 
 Aucun port P2Pool public, aucun relais TLS public ni token requis. Le tunnel utilise SSH standard et ne fonctionne que si l'acces SSH et le minage sont autorises. En cas de filtrage cote hebergeur, demander son autorisation; ne pas contourner ses restrictions.
+
+## Prototype navigateur
+
+Voir [web/README.md](web/README.md) pour le benchmark RandomX WebAssembly et le mode WSS expérimental. Aucun minage automatique depuis le navigateur.

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Monary Web — RandomX</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#10171e;color:#e5edf5}
+body{max-width:760px;margin:40px auto;padding:0 20px}
+h1{font-size:30px;margin-bottom:6px}p{line-height:1.55;color:#bbc9d7}small{color:#bbc9d7}
+section{padding:20px;border:1px solid #394957;border-radius:12px;margin:16px 0;background:#18232c}
+label{display:block;margin:10px 0}input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;padding:10px;margin-top:6px;background:#10171e;color:inherit;border:1px solid #657788;border-radius:5px}
+button{padding:12px 20px;border-radius:6px;border:0;background:#73c9bc;color:#14282a;font:600 16px system-ui;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.metrics div{padding:10px 0}.metrics strong{display:block;font-size:26px}
+#state{min-height:44px;overflow-wrap:anywhere}#liveFields[hidden]{display:none}
+</style></head>
+<body><h1>Monary Web</h1><p>RandomX en WebAssembly · prototype explicite, mode léger · environ 300 Mio par worker.</p>
+<section><label>Mode<select id="mode"><option value="bench">Benchmark local (30 secondes, aucun minage)</option><option value="live">Minage réel (serveur WSS Stratum autorisé requis)</option></select></label>
+<div id="liveFields" hidden><label>Serveur compatible Stratum sur WebSocket sécurisé<input id="endpoint" placeholder="wss://serveur-autorise.example/stratum" autocomplete="off"></label>
+<label>Identifiant du pool (adresse publique Monero ou identifiant requis par le pool)<input id="login" autocomplete="off" placeholder="Aucun portefeuille par défaut"></label></div>
+<label>Workers<select id="threads"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<label><input type="checkbox" id="consent"> Je suis autorisé à utiliser les ressources de cet appareil pour ce calcul et je comprends la consommation CPU/RAM.</label>
+<button id="start" disabled>Démarrer</button> <button id="stop" disabled>Arrêter</button>
+<p><small>Aucun démarrage automatique. Le calcul s’arrête si l’onglet est masqué, fermé ou si un worker échoue. Le calcul se déroule sur l’appareil qui exécute ce navigateur.</small></p></section>
+<section class="metrics"><div><small>Hashrate cumulé</small><strong id="rate">0 H/s</strong></div><div><small>Hashes calculés</small><strong id="count">0</strong></div><div><small>Parts acceptées</small><strong id="accepted">0</strong></div></section>
+<section><small>État</small><p id="state" role="status">Prêt. Aucun calcul ni trafic de minage.</p><small id="reject"></small></section>
+<p>Le benchmark ne rapporte aucun XMR. Un serveur WSS compatible est nécessaire pour le mode réel : un port HTTP ou P2Pool TCP brut ne suffit pas.</p><script src="app.js"></script></body></html>
