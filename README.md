@@ -1,0 +1,46 @@
+# Monero-HDC Portable — CPU Linux x86-64
+
+Moteur RandomX natif optimisé (préchargement mémoire, batch), basé sur RandomX 9d3e606. Les expériences HDC exactes n'ont pas montré de gain et ne sont donc pas activées. Le code est compilé avec -march=native ; AVX-512, AVX2, AES et cache sont détectés sur le processeur présent. Cela ne garantit pas un gain AVX-512 ni une VM RandomX entièrement vectorisée. Version testée sur Xeon AVX2 ; AVX-512 reste à valider sur matériel réel.
+
+## Démarrage
+
+Ubuntu/Debian x86-64, Python 3 (3.8+), gcc, g++, ar, réseau, environ 4 Gio de RAM disponibles au minimum. Si nécessaire : sudo apt install build-essential python3. Aucun sudo utilisé par le lanceur. N'utiliser que sur des machines où le minage est autorisé par le propriétaire et l'hébergeur.
+
+    bash start.sh
+
+Le lanceur compile pour le processeur local, vérifie le nœud distant, télécharge une version officielle épinglée de P2Pool (SHA-256 vérifié) et lance P2Pool Mini local puis le mineur. Il ne télécharge pas toute la blockchain. Il utilise par défaut node1-eu.monero.love (RPC 18089, ZMQ 18083). Aucun port public ouvert, aucun autostart système. Le terminal doit rester ouvert ; Ctrl+C arrête les deux processus.
+
+Au premier démarrage depuis GitHub, saisir l'adresse publique principale Monero (ou définir MONERO_WALLET). Elle sera stockée uniquement dans config.local.json. Ne jamais saisir de clé privée. La validation de forme locale n'est pas une validation complète du checksum ; P2Pool valide l'adresse au démarrage.
+
+    bash start.sh --threads 4
+    bash start.sh --node NOM_DU_NOEUD --rpc-port 18089 --zmq-port 18083
+    bash status.sh
+    bash stop.sh
+
+Threads : les CPU autorisés par l'affinité, le quota cgroup v2, la topologie physique/logique, le cache L3 et la RAM disponible sont pris en compte. Le mineur compare brièvement plusieurs nombres de threads, puis NTA/T0/T1 sur le nombre retenu. Ce n'est pas une recherche exhaustive ni une garantie d'optimum. L'option --threads persiste dans la configuration locale ; pour réactiver le choix automatique, remettre "threads": "auto". Le moteur supporte actuellement rx/0. En cas de mise à jour du protocole ou du nœud distant, vérifier les versions.
+
+## Test hors ligne
+
+    bash start.sh --self-test --tune
+
+Ce test vérifie un vecteur officiel RandomX et huit hashes batch, puis teste les réglages sans P2Pool ni soumission de shares. Ne pas comparer les performances à une machine au repos si un autre mineur y tourne.
+
+## GitHub
+
+Créer un dépôt privé vide sur https://github.com/new, puis depuis le dossier décompressé de l'archive GitHub (sans adresse) :
+
+    git init
+    git add .
+    git commit -m "Monero-HDC portable"
+    git branch -M main
+    git remote add origin https://github.com/VOTRE_COMPTE/Monero-HDC.git
+    git push -u origin main
+
+Sur une autre machine autorisée, git clone de votre dépôt privé (authentification GitHub requise), cd dans le dossier, puis bash start.sh. La première exécution demande votre adresse. L'archive personnelle inclut déjà config.local.json : ne la publier que dans un dépôt privé. Dans la version personnelle, config.local.json est inclus dans Git pour permettre le démarrage automatique : utiliser exclusivement un dépôt privé. Les binaires, journaux et caches restent ignorés.
+
+## Structure / licences
+
+src/ : moteur C++, client Stratum et autotune Python, scripts de compilation/lancement.
+vendor/RandomX/ : source RandomX figée, licence BSD 3 clauses incluse.
+config.example.json : configuration publique sans portefeuille.
+P2Pool est téléchargé séparément, sous sa licence GPLv3. Le nœud distant est un service tiers ; disponibilité non garantie. Une part Stratum acceptée n'est pas une récompense P2Pool.

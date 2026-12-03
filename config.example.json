@@ -1,0 +1,18 @@
+{
+  "wallet": "",
+  "network": "mainnet",
+  "pool": {
+    "type": "p2pool",
+    "sidechain": "mini",
+    "stratum": "127.0.0.1:3333",
+    "host": "node1-eu.monero.love",
+    "rpc_port": 18089,
+    "zmq_port": 18083
+  },
+  "engine": {
+    "mode": "randomx-memory-optimized",
+    "threads": "auto",
+    "prefetch": "auto",
+    "batch": true
+  }
+}

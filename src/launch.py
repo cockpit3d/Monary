@@ -1,0 +1,118 @@
+import argparse,fcntl,hashlib,json,os,signal,socket,subprocess,sys,tarfile,time,urllib.request
+from pathlib import Path
+from hardware import hardware
+ROOT=Path(__file__).resolve().parent.parent
+os.chdir(ROOT)
+p=argparse.ArgumentParser(description='Monero-HDC portable : minage local, P2Pool Mini')
+p.add_argument('--wallet',help='Adresse publique Monero principale')
+p.add_argument('--self-test',action='store_true',help='Test hors ligne, aucun minage')
+p.add_argument('--tune',action='store_true',help='Tester aussi les reglages avec --self-test')
+p.add_argument('--threads',type=int,help='Limiter manuellement le nombre de threads')
+p.add_argument('--port',type=int,help='Port Stratum local (defaut 3333)')
+p.add_argument('--node',help='Nom du noeud Monero distant')
+p.add_argument('--rpc-port',type=int)
+p.add_argument('--zmq-port',type=int)
+args=p.parse_args()
+run=ROOT/'run';run.mkdir(exist_ok=True)
+lock=open(run/'launch.lock','w')
+try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+except BlockingIOError:sys.exit('Un lanceur de ce dossier est deja actif.')
+conf=ROOT/'config.local.json'
+cfg=json.loads((conf if conf.exists() else ROOT/'config.example.json').read_text())
+wallet=args.wallet or os.environ.get('MONERO_WALLET') or cfg.get('wallet')
+if not args.self_test:
+ if not wallet:wallet=input('Adresse publique Monero principale : ').strip()
+ if not wallet or len(wallet)!=95 or not wallet.startswith('4') or any(x not in '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz' for x in wallet):sys.exit('Adresse principale Monero invalide (95 caracteres, commence par 4).')
+cfg['wallet']=wallet or ''
+if args.threads is not None:
+ if args.threads<1:sys.exit('Nombre de threads invalide')
+ cfg['engine']['threads']=args.threads
+pool=cfg['pool']
+if args.port is not None:
+ if not 1024<=args.port<=65535:sys.exit('Port invalide')
+ pool['stratum']='127.0.0.1:'+str(args.port)
+if args.node:pool['host']=args.node
+if args.rpc_port:pool['rpc_port']=args.rpc_port
+if args.zmq_port:pool['zmq_port']=args.zmq_port
+cfg.pop('status',None)
+conf.write_text(json.dumps(cfg,indent=2)+'\n');conf.chmod(0o600)
+hw=hardware()
+if not hw['cpus']:sys.exit('RAM insuffisante : environ 3 Gio libres sont necessaires au moteur CPU, plus P2Pool.')
+print('Materiel :',hw['isa'],'|',hw['physical'],'coeurs physiques |',hw['logical'],'threads visibles | L3',round(hw['l3']/1048576),'Mio',flush=True)
+if args.self_test:
+ sys.exit(subprocess.call([sys.executable,'-u','src/miner.py','--self-test']+(['--tune'] if args.tune else [])))
+port=int(pool['stratum'].rsplit(':',1)[1])
+for testport in [port,37888]:
+ with socket.socket() as s:
+  try:s.bind(('127.0.0.1',testport))
+  except OSError:sys.exit('Port local '+str(testport)+' occupe. Arreter le service existant avant de lancer un second P2Pool.')
+if hw['available']<4*1024**3:sys.exit('Moins de 4 Gio de RAM disponibles : minage + P2Pool refuses.')
+# Download a pinned official binary, verify the release digest before extracting.
+binpath=ROOT/'bin'/'p2pool';binpath.parent.mkdir(exist_ok=True)
+ver='v4.18.1'
+asset='p2pool-'+ver+'-linux-x64.tar.gz'
+digest='eeab5aca0edf4756cb295c5fda5b2d5344208aecbbdcb2ffd8471dfe14e6c2c5'
+archive=binpath.parent/asset
+if not archive.exists() or hashlib.sha256(archive.read_bytes()).hexdigest()!=digest:
+ print('Telechargement de P2Pool officiel',ver,flush=True)
+ with urllib.request.urlopen('https://github.com/SChernykh/p2pool/releases/download/'+ver+'/'+asset,timeout=60) as r:
+  data=r.read(100*1024*1024)
+ if hashlib.sha256(data).hexdigest()!=digest:sys.exit('SHA256 P2Pool incorrect')
+ archive.write_bytes(data)
+with tarfile.open(archive,'r:gz') as f:
+ m=f.getmember('p2pool-'+ver+'-linux-x64/p2pool')
+ if not m.isfile():sys.exit('Archive invalide')
+ data=f.extractfile(m).read()
+if not binpath.exists() or binpath.read_bytes()!=data:
+ tmp=binpath.with_suffix('.tmp');tmp.write_bytes(data);tmp.chmod(0o755);tmp.replace(binpath)
+url='http://'+pool['host']+':'+str(pool['rpc_port'])+'/get_info'
+try:
+ with urllib.request.urlopen(url,timeout=10) as r:info=json.load(r)
+ if info.get('status')!='OK' or info.get('nettype')!='mainnet' or not info.get('synchronized'):sys.exit('Noeud distant non synchronise ou hors mainnet')
+ with socket.create_connection((pool['host'],pool['zmq_port']),timeout=8):pass
+except OSError as e:sys.exit('Noeud distant indisponible : '+str(e))
+print('Noeud distant OK, hauteur',info.get('height'),'; pas de blockchain locale.',flush=True)
+children=[]
+stopping=False
+def stop(*_):
+ global stopping
+ stopping=True
+signal.signal(signal.SIGINT,stop);signal.signal(signal.SIGTERM,stop)
+(run/'launcher.pid').write_text(str(os.getpid()))
+def spawn(cmd,log):
+ with open(run/log,'a',buffering=1) as f:
+  child=subprocess.Popen(cmd,cwd=run,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+ children.append(child);return child
+try:
+ poolproc=spawn([str(binpath),'--host',pool['host'],'--rpc-port',str(pool['rpc_port']),'--zmq-port',str(pool['zmq_port']),'--wallet',wallet,'--mini','--stratum','127.0.0.1:'+str(port),'--p2p','127.0.0.1:37888','--no-upnp','--light-mode'],'p2pool.log')
+ print('P2Pool Mini lance. Ctrl+C pour arreter. Journal : run/p2pool.log',flush=True)
+ deadline=time.monotonic()+180
+ while not stopping:
+  if poolproc.poll() is not None:raise RuntimeError('P2Pool a quitte, voir run/p2pool.log')
+  try:
+   with socket.create_connection(('127.0.0.1',port),timeout=1):break
+  except OSError:
+   if time.monotonic()>deadline:raise RuntimeError('Stratum local indisponible')
+   time.sleep(1)
+ if not stopping:
+  miner=spawn([sys.executable,'-u',str(ROOT/'src/miner.py')],'miner.log')
+  print('Mineur lance. Journal : run/miner.log',flush=True)
+  with open(run/'miner.log') as f:
+   f.seek(0,2)
+   while not stopping:
+    line=f.readline()
+    if line:print(line,end='',flush=True)
+    else:
+     if any(c.poll() is not None for c in children):raise RuntimeError('Un processus a quitte, voir run/')
+     time.sleep(.2)
+except Exception as e:
+ print('Erreur :',e,file=sys.stderr);sys.exitcode=1
+finally:
+ for c in reversed(children):
+  if c.poll() is None:c.terminate()
+ for c in reversed(children):
+  try:c.wait(timeout=20)
+  except subprocess.TimeoutExpired:c.kill();c.wait()
+ (run/'launcher.pid').unlink(missing_ok=True)
+ print('Mineur et P2Pool arretes.',flush=True)
+sys.exit(getattr(sys,'exitcode',0))

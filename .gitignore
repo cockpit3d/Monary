@@ -1,0 +1,5 @@
+/build/
+/run/
+/bin/
+__pycache__/
+*.pyc
