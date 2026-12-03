@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Local P2Pool Stratum client for the measured RandomX memory engine."""
-import ctypes as C, json, os, queue, random, select, socket, struct, threading, time, signal
+import ctypes as C, ipaddress, json, os, queue, random, select, socket, struct, threading, time, signal
 from pathlib import Path
 from hardware import hardware,candidates
 BASE=Path(__file__).resolve().parent.parent
 cfg=json.loads((BASE/'config.local.json').read_text())
-host,port=cfg['pool']['stratum'].rsplit(':',1)
-if host!='127.0.0.1':raise SystemExit('Stratum local uniquement')
+host,port=os.environ.get('MONARY_REMOTE_STRATUM',cfg['pool']['stratum']).rsplit(':',1)
+if host!='127.0.0.1' and ipaddress.IPv4Address(host) not in ipaddress.IPv4Network('100.64.0.0/10'):raise SystemExit('Stratum local ou Tailscale uniquement')
 hw=hardware();cores=hw['cpus']
 if not cores:raise SystemExit('RAM insuffisante : environ 3 Gio libres requis pour RandomX.')
 requested=cfg['engine']['threads']
@@ -186,7 +186,7 @@ if '--self-test' in __import__('sys').argv:
  if '--tune' in __import__('sys').argv:autotune(j)
  log('SELF_TEST_OK (hors ligne)')
  raise SystemExit(0)
-log('Moteur RandomX natif + batch; destination locale P2Pool Mini')
+log('Moteur RandomX natif + batch; destination P2Pool',host+':'+port)
 while not quitflag.is_set():
  try:session()
  except Exception as e:log('Erreur connexion',repr(e));quitflag.wait(5)

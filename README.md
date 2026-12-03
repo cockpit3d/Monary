@@ -44,3 +44,17 @@ src/ : moteur C++, client Stratum et autotune Python, scripts de compilation/lan
 vendor/RandomX/ : source RandomX figée, licence BSD 3 clauses incluse.
 config.example.json : configuration publique sans portefeuille.
 P2Pool est téléchargé séparément, sous sa licence GPLv3. Le nœud distant est un service tiers ; disponibilité non garantie. Une part Stratum acceptée n'est pas une récompense P2Pool.
+
+
+## Mode mineur distant (Tailscale)
+
+Sur un serveur P2Pool déjà actif en localhost:3333, installer Tailscale et authentifier les deux machines dans le même réseau privé autorisé. Sur le serveur :
+
+    sudo tailscale serve --bg --tcp=3333 tcp://127.0.0.1:3333
+    tailscale ip -4
+
+Restreindre le port 3333 aux appareils de minage autorisés via les règles d'accès du réseau Tailscale. Ne pas utiliser Funnel (public). Sur le VPS client, après installation des dépendances et Tailscale :
+
+    bash start.sh --remote-stratum IP_TAILSCALE:3333
+
+Le portefeuille utilisé est celui du P2Pool serveur. Aucun P2Pool local, RPC ou ZMQ nécessaire. Le journal reste dans run/miner.log. Ctrl+C arrête uniquement le mineur distant. Le réseau privé et le minage doivent être autorisés par l'hébergeur. Ce mode n'est pas destiné à contourner une interdiction de minage.

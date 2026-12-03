@@ -1,9 +1,10 @@
-import argparse,fcntl,hashlib,json,os,signal,socket,subprocess,sys,tarfile,time,urllib.request
+import argparse,ipaddress,fcntl,hashlib,json,os,signal,socket,subprocess,sys,tarfile,time,urllib.request
 from pathlib import Path
 from hardware import hardware
 ROOT=Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 p=argparse.ArgumentParser(description='Monero-HDC portable : minage local, P2Pool Mini')
+p.add_argument('--remote-stratum',help='Adresse IPv4 Tailscale de P2Pool, port optionnel (3333)')
 p.add_argument('--wallet',help='Adresse publique Monero principale')
 p.add_argument('--self-test',action='store_true',help='Test hors ligne, aucun minage')
 p.add_argument('--tune',action='store_true',help='Tester aussi les reglages avec --self-test')
@@ -41,6 +42,34 @@ if not hw['cpus']:sys.exit('RAM insuffisante : environ 3 Gio libres sont necessa
 print('Materiel :',hw['isa'],'|',hw['physical'],'coeurs physiques |',hw['logical'],'threads visibles | L3',round(hw['l3']/1048576),'Mio',flush=True)
 if args.self_test:
  sys.exit(subprocess.call([sys.executable,'-u','src/miner.py','--self-test']+(['--tune'] if args.tune else [])))
+if args.remote_stratum:
+ target=args.remote_stratum
+ if ':' not in target:target+=':3333'
+ try:
+  remote_host,remote_port=target.rsplit(':',1)
+  ip=ipaddress.IPv4Address(remote_host)
+  if ip not in ipaddress.IPv4Network('100.64.0.0/10') or not 1<=int(remote_port)<=65535:raise ValueError()
+ except ValueError:sys.exit('Indiquer une IPv4 Tailscale (100.64.0.0/10) et un port valide.')
+ try:
+  with socket.create_connection((remote_host,int(remote_port)),timeout=8):pass
+ except OSError as e:sys.exit('P2Pool distant inaccessible : '+str(e))
+ env=os.environ.copy();env['MONARY_REMOTE_STRATUM']=target
+ print('Mode distant : '+target+' ; aucun P2Pool local, aucun RPC/ZMQ local.',flush=True)
+ with open(run/'miner.log','a',buffering=1) as log:
+  child=subprocess.Popen([sys.executable,'-u',str(ROOT/'src/miner.py')],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+  (run/'launcher.pid').write_text(str(os.getpid()))
+  def remote_stop(*_):
+   if child.poll() is None:child.terminate()
+  signal.signal(signal.SIGTERM,remote_stop);signal.signal(signal.SIGINT,remote_stop)
+  try:
+   for line in child.stdout:print(line,end='',flush=True);log.write(line)
+   sys.exit(child.wait())
+  finally:
+   if child.poll() is None:
+    child.terminate()
+    try:child.wait(timeout=20)
+    except subprocess.TimeoutExpired:child.kill();child.wait()
+   (run/'launcher.pid').unlink(missing_ok=True)
 port=int(pool['stratum'].rsplit(':',1)[1])
 for testport in [port,37888]:
  with socket.socket() as s:
