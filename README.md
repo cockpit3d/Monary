@@ -68,3 +68,16 @@ Uniquement pour un proxy et un service Stratum dont l'utilisation est autorisee.
     bash start.sh --remote-stratum IP_P2POOL:PORT --via-http-proxy
 
 Le proxy est lu depuis http_proxy ou HTTP_PROXY. Le serveur doit deja fournir Stratum sur l'adresse indiquee. Le port HTTP de diagnostic 9491 de Neuron n'est pas un serveur Stratum. P2Pool local reste prive. Le test ne soumet aucune part.
+
+
+### Relais TLS authentifie (facultatif)
+
+Un relais sur un serveur dont vous etes administrateur peut exposer P2Pool local sur un port TLS. Utiliser uniquement si l'hebergeur autorise le minage et le transport CONNECT/Stratum. Le relais utilise un certificat TLS epingle et un token aleatoire prive. Il n'effectue aucun encapsulage HTTP ni changement automatique de port ou de transport si le proxy refuse.
+
+    python3 src/relay.py --bind IP_DU_SERVEUR --port 9491 --cert CERT.pem --key CLE.pem --token-file TOKEN.txt
+
+Client via un proxy HTTP CONNECT autorise :
+
+    bash start.sh --remote-stratum IP_DU_SERVEUR:9491 --via-http-proxy --relay-tls-pin EMPREINTE_SHA256
+
+Le token est demande au terminal sans echo (ou MONARY_RELAY_TOKEN). Ne jamais publier le token ni la cle privee TLS. Ajouter --check-stratum au lanceur Python pour ne demander qu'un job, sans minage.

@@ -1,8 +1,8 @@
 """Standard HTTP CONNECT only. No fallback, traffic wrapping or policy bypass."""
-import base64, json, os, socket
+import base64, hashlib, hmac, json, os, socket, ssl
 from urllib.parse import urlsplit, unquote
 
-def connect(host, port, timeout=8, via_proxy=False):
+def _connect_tcp(host, port, timeout=8, via_proxy=False):
     if not via_proxy:
         return socket.create_connection((host, port), timeout)
     url = os.environ.get('http_proxy') or os.environ.get('HTTP_PROXY')
@@ -33,9 +33,37 @@ def connect(host, port, timeout=8, via_proxy=False):
         s.close()
         raise
 
-def probe_stratum(host, port, via_proxy=False):
+def connect(host, port, timeout=8, via_proxy=False, relay_pin=None, relay_token=None):
+    s = _connect_tcp(host, port, timeout, via_proxy)
+    if not relay_pin:
+        return s
+    try:
+        # Trust only the explicitly supplied certificate SHA256 pin.
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        s = ctx.wrap_socket(s, server_hostname=host)
+        actual = hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest()
+        if not hmac.compare_digest(actual,relay_pin.lower()):
+            raise OSError('Certificat du relais non reconnu')
+        if not relay_token or len(relay_token)!=64:
+            raise OSError('Token relais invalide')
+        s.sendall(('MONARY/1 '+relay_token+'\n').encode('ascii'))
+        response=b''
+        while len(response)<3:
+            data=s.recv(3-len(response))
+            if not data:break
+            response+=data
+        if response!=b'OK\n':raise OSError('Authentification relais refusee')
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+def probe_stratum(host, port, via_proxy=False, relay_pin=None, relay_token=None):
     """Only request a job; never hash or submit a share."""
-    with connect(host, port, 8, via_proxy) as s:
+    with connect(host, port, 8, via_proxy, relay_pin, relay_token) as s:
         request = {'jsonrpc':'2.0','id':1,'method':'login','params':{'login':'x','pass':'x','agent':'Monary connectivity check','algo':['rx/0']}}
         s.sendall((json.dumps(request)+'\n').encode())
         f = s.makefile('rb')

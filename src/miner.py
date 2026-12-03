@@ -101,7 +101,7 @@ def autotune(job):
  rate,T,mode=max(scores);set_prefetch(mode);tuned=True
  log('Reglage retenu',T,'threads',['NTA','T0','T1'][mode],round(rate),'H/s (test court)')
 def session():
- s=connect(host,int(port),8,via_proxy);s.settimeout(None)
+ s=connect(host,int(port),8,via_proxy,os.environ.get('MONARY_RELAY_PIN') if via_proxy else None,os.environ.get('MONARY_RELAY_TOKEN'));s.settimeout(None)
  buf=b'';counter=0;pending={};accepted=0;rejected=0
  def send(method,params):
   nonlocal counter
@@ -109,7 +109,7 @@ def session():
  def read(timeout):
   nonlocal buf
   if b'\n' not in buf:
-   if not select.select([s],[],[],timeout)[0]:return []
+   if not (hasattr(s,'pending') and s.pending()) and not select.select([s],[],[],timeout)[0]:return []
    r=s.recv(65536)
    if not r:raise ConnectionError('pool disconnected')
    buf+=r
